@@ -1,0 +1,368 @@
+(ml) PS D:\wordvec_lab> python build_harrypotter_cooc.py --min-count 5   
+
+=========== word-level: harrypotter_words.txt
+  2,735 lines / 78,469 tokens (longest 93, median 27)
+  vocab 1,929 (min_count=5 dropped 12,810 low-frequency tokens)
+
+  --- window=2  (0.0s)
+      nnz 63,704 (density 1.71%), max count 483, median 1
+      each word co-occurs with 33 words on average (median 15)
+      top pairs: 他-的(483)  的-的(273)  了-他(241)  的-了(216)  的-他(209)  是-的(202)  了-的(199)  在-的(196)
+      → data\harrypotter_cooc_word_w2.npz  (0.1 MB)
+
+  --- window=5  (0.0s)
+      nnz 133,982 (density 3.60%), max count 1045, median 1
+      each word co-occurs with 70 words on average (median 34)
+      top pairs: 的-的(1045)  他-的(903)  的-了(668)  了-的(569)  的-他(551)  是-的(540)  在-的(485)  了-他(420)
+      → data\harrypotter_cooc_word_w5.npz  (0.2 MB)
+
+  --- window=10  (0.0s)
+      nnz 210,433 (density 5.66%), max count 2295, median 1
+      each word co-occurs with 109 words on average (median 57)
+      top pairs: 的-的(2295)  他-的(1526)  的-了(1291)  了-的(1194)  的-他(998)  是-的(844)  在-的(828)  他-了(760)
+      → data\harrypotter_cooc_word_w10.npz  (0.3 MB)
+
+=========== char-level: harrypotter_chars.txt
+  6,060 lines / 128,211 tokens (longest 128, median 18)
+  vocab 1,601 (min_count=5 dropped 1,971 low-frequency tokens)
+
+  --- window=2  (0.0s)
+      nnz 81,638 (density 3.19%), max count 1384, median 1
+      each word co-occurs with 51 words on average (median 21)
+      top pairs: 哈-利(1384)  他-们(758)  他-的(449)  一-个(408)  罗-恩(390)  我-们(368)  什-么(353)  哈-力(347)
+      → data\harrypotter_cooc_char_w2.npz  (0.2 MB)
+
+  --- window=5  (0.0s)
+      nnz 179,772 (density 7.01%), max count 1403, median 1
+      each word co-occurs with 112 words on average (median 54)
+      top pairs: 哈-利(1403)  他-们(814)  他-的(721)  一-的(526)  一-个(441)  的-一(441)  是-的(428)  我-们(427)
+      → data\harrypotter_cooc_char_w5.npz  (0.3 MB)
+
+  --- window=10  (0.1s)
+      nnz 275,063 (density 10.73%), max count 1447, median 1
+      each word co-occurs with 172 words on average (median 92)
+      top pairs: 哈-利(1447)  他-的(1242)  一-的(1065)  的-的(952)  他-们(897)  是-的(820)  的-一(798)  他-一(687)
+      → data\harrypotter_cooc_char_w10.npz  (0.4 MB)
+
+Read back in a notebook:
+    from build_harrypotter_cooc import load_cooc
+    vocab, X = load_cooc('data/harrypotter_cooc_word_w10.npz')
+(ml) PS D:\wordvec_lab> python build_harrypotter_cooc.py --decay --symmetric
+
+=========== word-level: harrypotter_words.txt
+  2,735 lines / 78,469 tokens (longest 93, median 27)
+  vocab 10,281
+
+  --- window=2  (0.0s)
+      nnz 179,849 (density 0.17%), max count 481, median 1
+      each word co-occurs with 18 words on average (median 4)
+      top pairs: 的-他(481)  他-的(481)  他-了(260)  了-他(260)  哈利-的(180)  的-哈利(180)  你-的(179)  的-你(179)
+      → data\harrypotter_cooc_word_w2_decay_sym.npz  (0.5 MB)
+
+  --- window=5  (0.0s)
+      nnz 388,010 (density 0.37%), max count 654, median 0
+      each word co-occurs with 38 words on average (median 10)
+      top pairs: 的-他(654)  他-的(654)  的-的(419)  了-他(359)  他-了(359)  的-了(329)  了-的(329)  是-的(309)
+      → data\harrypotter_cooc_word_w5_decay_sym.npz  (1.0 MB)
+
+  --- window=10  (0.1s)
+      nnz 637,437 (density 0.60%), max count 780, median 0
+      each word co-occurs with 62 words on average (median 19)
+      top pairs: 他-的(780)  的-他(780)  的-的(706)  了-的(470)  的-了(470)  他-了(429)  了-他(429)  的-是(373)
+      → data\harrypotter_cooc_word_w10_decay_sym.npz  (1.8 MB)
+
+=========== char-level: harrypotter_chars.txt
+  6,060 lines / 128,211 tokens (longest 128, median 18)
+  vocab 2,574
+
+  --- window=2  (0.0s)
+      nnz 149,472 (density 2.26%), max count 1392, median 1
+      each word co-occurs with 58 words on average (median 20)
+      top pairs: 利-哈(1392)  哈-利(1392)  他-们(768)  们-他(768)  的-他(443)  他-的(443)  个-一(411)  一-个(411)
+      → data\harrypotter_cooc_char_w2_decay_sym.npz  (0.3 MB)
+
+  --- window=5  (0.0s)
+      nnz 308,761 (density 4.66%), max count 1403, median 0
+      each word co-occurs with 120 words on average (median 48)
+      top pairs: 哈-利(1402)  利-哈(1402)  他-们(798)  们-他(798)  的-他(566)  他-的(566)  个-一(427)  一-个(427)
+      → data\harrypotter_cooc_char_w5_decay_sym.npz  (0.7 MB)
+
+  --- window=10  (0.1s)
+      nnz 460,942 (density 6.96%), max count 1413, median 0
+      each word co-occurs with 179 words on average (median 81)
+      top pairs: 哈-利(1412)  利-哈(1412)  他-们(819)  们-他(819)  的-他(667)  他-的(667)  的-一(485)  一-的(485)
+      → data\harrypotter_cooc_char_w10_decay_sym.npz  (1.2 MB)
+
+Read back in a notebook:
+    from build_harrypotter_cooc import load_cooc
+    vocab, X = load_cooc('data/harrypotter_cooc_word_w10.npz')
+(ml) PS D:\wordvec_lab> 
+ml) PS D:\wordvec_lab> python build_harrypotter_cooc.py --no-save --top-pairs 30
+
+=========== word-level: harrypotter_words.txt
+  2,735 lines / 78,469 tokens (longest 93, median 27)
+  vocab 10,281
+
+  --- window=2  (0.0s)
+      nnz 96,873 (density 0.09%), max count 431, median 1
+      each word co-occurs with 9 words on average (median 2)
+      top pairs: 他-的(431)  了-他(229)  你-的(162)  了-哈利(147)  在-的(144)  的-他(143)  了-的(137)  的-是(134)
+
+  --- window=5  (0.0s)
+      nnz 217,338 (density 0.21%), max count 770, median 1
+      each word co-occurs with 21 words on average (median 5)
+      top pairs: 他-的(770)  的-的(708)  的-了(517)  了-的(466)  是-的(463)  的-他(462)  在-的(410)  了-他(391)
+
+  --- window=10  (0.0s)
+      nnz 365,443 (density 0.35%), max count 1812, median 1
+      each word co-occurs with 36 words on average (median 10)
+      top pairs: 的-的(1812)  他-的(1333)  的-了(1072)  了-的(1005)  的-他(857)  是-的(760)  在-的(706)  他-了(641)
+
+=========== char-level: harrypotter_chars.txt
+  6,060 lines / 128,211 tokens (longest 128, median 18)
+  vocab 2,574
+
+  --- window=2  (0.0s)
+      nnz 86,426 (density 1.30%), max count 1384, median 1
+      each word co-occurs with 34 words on average (median 10)
+      top pairs: 哈-利(1384)  他-们(758)  他-的(448)  一-个(408)  罗-恩(390)  我-们(368)  什-么(353)  哈-格(346)
+
+  --- window=5  (0.0s)
+      nnz 192,555 (density 2.91%), max count 1403, median 1
+      each word co-occurs with 75 words on average (median 24)
+      top pairs: 哈-利(1403)  他-们(814)  他-的(713)  一-的(499)  一-个(440)  的-一(429)  我-们(424)  罗-恩(421)
+
+  --- window=10  (0.1s)
+      nnz 298,738 (density 4.51%), max count 1446, median 1
+      each word co-occurs with 116 words on average (median 42)
+      top pairs: 哈-利(1446)  他-的(1231)  一-的(1041)  的-的(915)  他-们(894)  是-的(808)  的-一(789)  他-一(682)
+
+Read back in a notebook:
+    from build_harrypotter_cooc import load_cooc
+    vocab, X = load_cooc('data/harrypotter_cooc_word_w10.npz')
+(ml) PS D:\wordvec_lab> 
+FIDAN IMANOVA 12/1 7:22:07AM
+(ml) PS D:\wordvec_lab> python prepare_harrypotter.py --inspect
+read 哈利波特与魔法石.txt: encoding utf-8-sig, 167,889 chars
+after cleaning: 6,768 sentences / 4,448 paragraphs / 139,557 chars / found 17 chapters
+
+first 8 sentences:
+   住在四号普里怀特街的杜斯利先生及夫人，非常骄傲地宣称自己是十分正常的人
+   但是他们最不希望见到的就是任何奇怪或神秘故事中的人物，因为他们对此总是嗤之以鼻
+   杜斯利先生是一家叫作格朗宁斯的钻机工厂的老板
+   他非常肥壮、结实，几乎肥到没有颈根，但却有一把大胡子
+   杜斯利夫人则非常苗条，一头金发
+   她的颈根有常人的两倍那么长，这使得她整天伸长脖子透过花园围栏去偷窥邻居家的动静变得非常容易
+   杜斯利夫妇有个儿子叫做达德里
+   在他们眼中，这世界上再没有比达德里更棒的男孩了
+(ml) PS D:\wordvec_lab> 
+
+FIDAN IMANOVA 12/1 7:22:27AM
+(ml) PS D:\wordvec_lab> python prepare_harrypotter.py --char
+read 哈利波特与魔法石.txt: encoding utf-8-sig, 167,889 chars
+after cleaning: 6,768 sentences / 4,448 paragraphs / 139,557 chars / found 17 chapters
+
+* word-level corpus → data\harrypotter_words.txt
+  2,388 lines / 55,917 tokens / vocab 10,191 / mean 23.4 words per line
+  hapax (count==1) 5,552, 54.5% of the vocab
+  coverage: top100 31.2% / top1000 67.4% / top5000 90.7%
+  Top 30: 哈利(1381)  说(694)  地(472)  把(413)  罗恩(413)  一个(369)  哈格力(355)  上(324)  到(319)  没有(310)  里(309)  去(302)  人(299)  什么(284)  会(277)  知道(272)  荷米恩(242)  被(231)  吗(228)  从(224)  要(221)  已经(218)  对(213)  来(213)  得(210)  想(209)  呢(194)  吧(193)  现在(180)  教授(180)
+  min_count=2  → vocab  4,639, covers 90.1% of tokens
+  min_count=5  → vocab  1,865, covers 77.2% of tokens
+  min_count=10 → vocab    974, covers 67.0% of tokens
+  min_count=20 → vocab    487, covers 55.5% of tokens
+  preview: 住 四号 普里怀特街 杜斯利 先生 夫人 非常 骄傲地 宣称 十分 正常 人 但是 希望 见到 就是 任何 奇怪 神秘 故事 中 人物 因为 对此 总是 嗤之以鼻 …
+
+char-level corpus → data\harrypotter_chars.txt: 128,211 chars / char vocab 2,574
+stats → data\harrypotter_stats.json
+(ml) PS D:\wordvec_lab> 
+
+FIDAN IMANOVA 12/1 7:26:58AM
+https://doc.weixin.qq.com/smartpage/a1_ASwAYQbPAMECNm27iFEz4RU6KblpC?scode=ANQAqgc2AAcLH2lgmlASwAYQbPAME
+
+FIDAN IMANOVA 12/1 7:27:33AM
+(ml) PS D:\wordvec_lab> python build_harrypotter_cooc.py 
+
+=========== word-level: harrypotter_words.txt
+  2,388 lines / 55,917 tokens (longest 69, median 20)
+  vocab 10,186
+
+  --- window=2  (0.0s)
+      nnz 87,311 (density 0.08%), max count 94, median 1
+      each word co-occurs with 9 words on average (median 2)
+      top pairs: 哈利波特-说(94)  维能-姨丈(88)  麦康娜-教授(86)  罗恩-说(69)  哈格力-说(59)  哈利波特-罗恩(58)  哈利波特-地(47)  帕尤妮亚-姨妈(45)
+      → data\harrypotter_cooc_word_w2.npz  (0.3 MB)
+
+  --- window=5  (0.0s)
+      nnz 198,340 (density 0.19%), max count 135, median 1
+      each word co-occurs with 20 words on average (median 5)
+      top pairs: 哈利波特-说(135)  罗恩-说(89)  维能-姨丈(88)  麦康娜-教授(88)  哈利波特-罗恩(87)  哈利波特-地(79)  哈利波特-哈利波特(69)  哈格力-说(64)
+      → data\harrypotter_cooc_word_w5.npz  (0.5 MB)
+
+  --- window=10  (0.0s)
+      nnz 337,064 (density 0.33%), max count 182, median 1
+      each word co-occurs with 33 words on average (median 10)
+      top pairs: 哈利波特-说(182)  哈利波特-哈利波特(149)  哈利波特-罗恩(125)  哈利波特-地(123)  说-哈利波特(107)  罗恩-说(107)  地-哈利波特(99)  麦康娜-教授(90)
+      → data\harrypotter_cooc_word_w10.npz  (0.7 MB)
+
+=========== char-level: harrypotter_chars.txt
+  6,060 lines / 128,211 tokens (longest 128, median 18)
+  vocab 2,574
+
+  --- window=2  (0.0s)
+      nnz 86,426 (density 1.30%), max count 1384, median 1
+      each word co-occurs with 34 words on average (median 10)
+      top pairs: 哈-利(1384)  他-们(758)  他-的(448)  一-个(408)  罗-恩(390)  我-们(368)  什-么(353)  哈-格(346)
+      → data\harrypotter_cooc_char_w2.npz  (0.2 MB)
+
+  --- window=5  (0.0s)
+      nnz 192,555 (density 2.91%), max count 1403, median 1
+      each word co-occurs with 75 words on average (median 24)
+      top pairs: 哈-利(1403)  他-们(814)  他-的(713)  一-的(499)  一-个(440)  的-一(429)  我-们(424)  罗-恩(421)
+      → data\harrypotter_cooc_char_w5.npz  (0.3 MB)
+
+  --- window=10  (0.1s)
+      nnz 298,738 (density 4.51%), max count 1446, median 1
+      each word co-occurs with 116 words on average (median 42)
+      top pairs: 哈-利(1446)  他-的(1231)  一-的(1041)  的-的(915)  他-们(894)  是-的(808)  的-一(789)  他-一(682)
+      → data\harrypotter_cooc_char_w10.npz  (0.5 MB)
+
+Read back in a notebook:
+    from build_harrypotter_cooc import load_cooc
+    vocab, X = load_cooc('data/harrypotter_cooc_word_w10.npz')
+(ml) PS D:\wordvec_lab> 
+
+FIDAN IMANOVA 12/1 7:27:55AM
+(ml) PS D:\wordvec_lab> python build_harrypotter_cooc.py --decay --symmetric 
+
+=========== word-level: harrypotter_words.txt
+  2,388 lines / 55,917 tokens (longest 69, median 20)
+  vocab 10,186
+
+  --- window=2  (0.0s)
+      nnz 166,895 (density 0.16%), max count 100, median 1
+      each word co-occurs with 16 words on average (median 4)
+      top pairs: 说-哈利波特(99)  哈利波特-说(99)  教授-麦康娜(89)  麦康娜-教授(89)  维能-姨丈(88)  姨丈-维能(88)  说-罗恩(65)  罗恩-说(65)
+      → data\harrypotter_cooc_word_w2_decay_sym.npz  (0.4 MB)
+
+  --- window=5  (0.0s)
+      nnz 367,358 (density 0.35%), max count 119, median 0
+      each word co-occurs with 36 words on average (median 10)
+      top pairs: 哈利波特-说(119)  说-哈利波特(119)  教授-麦康娜(90)  麦康娜-教授(90)  姨丈-维能(88)  维能-姨丈(88)  哈利波特-罗恩(78)  罗恩-哈利波特(78)
+      → data\harrypotter_cooc_word_w5_decay_sym.npz  (1.0 MB)
+
+  --- window=10  (0.0s)
+      nnz 610,419 (density 0.59%), max count 132, median 0
+      each word co-occurs with 60 words on average (median 20)
+      top pairs: 哈利波特-说(131)  说-哈利波特(131)  麦康娜-教授(91)  教授-麦康娜(91)  维能-姨丈(88)  姨丈-维能(88)  哈利波特-罗恩(88)  罗恩-哈利波特(88)
+      → data\harrypotter_cooc_word_w10_decay_sym.npz  (1.7 MB)
+
+=========== char-level: harrypotter_chars.txt
+  6,060 lines / 128,211 tokens (longest 128, median 18)
+  vocab 2,574
+
+  --- window=2  (0.0s)
+      nnz 149,472 (density 2.26%), max count 1392, median 1
+      each word co-occurs with 58 words on average (median 20)
+      top pairs: 利-哈(1392)  哈-利(1392)  他-们(768)  们-他(768)  的-他(443)  他-的(443)  个-一(411)  一-个(411)
+      → data\harrypotter_cooc_char_w2_decay_sym.npz  (0.3 MB)
+
+  --- window=5  (0.0s)
+      nnz 308,761 (density 4.66%), max count 1403, median 0
+      each word co-occurs with 120 words on average (median 48)
+      top pairs: 哈-利(1402)  利-哈(1402)  他-们(798)  们-他(798)  的-他(566)  他-的(566)  个-一(427)  一-个(427)
+      → data\harrypotter_cooc_char_w5_decay_sym.npz  (0.7 MB)
+
+  --- window=10  (0.1s)
+      nnz 460,942 (density 6.96%), max count 1413, median 0
+      each word co-occurs with 179 words on average (median 81)
+      top pairs: 哈-利(1412)  利-哈(1412)  他-们(819)  们-他(819)  的-他(667)  他-的(667)  的-一(485)  一-的(485)
+      → data\harrypotter_cooc_char_w10_decay_sym.npz  (1.2 MB)
+
+Read back in a notebook:
+    from build_harrypotter_cooc import load_cooc
+    vocab, X = load_cooc('data/harrypotter_cooc_word_w10.npz')
+(ml) PS D:\wordvec_lab> 
+
+FIDAN IMANOVA 12/1 7:31:50AM
+(ml) PS D:\wordvec_lab> python prepare_harrypotter.py --keep-stopwords                                         
+read 哈利波特与魔法石.txt: encoding utf-8-sig, 167,889 chars
+after cleaning: 6,768 sentences / 4,448 paragraphs / 139,557 chars / found 17 chapters
+
+* word-level corpus → data\harrypotter_words.txt
+  2,735 lines / 78,469 tokens / vocab 10,281 / mean 28.7 words per line
+  hapax (count==1) 5,564, 54.1% of the vocab
+  coverage: top100 46.1% / top1000 76.0% / top5000 93.3%
+  Top 30: 的(4569)  了(2598)  他(2221)  哈利(1384)  在(1225)  我(1097)  你(1035)  是(1008)  他们(763)  说(707)  着(691)  和(508)  地(472)  就(454)  都(428)  罗恩(418)  把(413)  那(402)  不(387)  一个(369)  我们(369)  有(367)  哈格力(360)  也(348)  它(332)  上(324)  到(319)  又(318)  她(316)  没有(311)
+  min_count=2  → vocab  4,717, covers 92.9% of tokens
+  min_count=5  → vocab  1,929, covers 83.7% of tokens
+  min_count=10 → vocab  1,024, covers 76.3% of tokens
+  min_count=20 → vocab    533, covers 68.0% of tokens
+  preview: 住 在 四号 普里怀特街 的 杜斯利 先生 及 夫人 非常 骄傲地 宣称 自己 是 十分 正常 的 人 但是 他们 最 不 希望 见到 的 就是 任何 奇怪 或 神秘 …
+stats → data\harrypotter_stats.json
+(ml) PS D:\wordvec_lab> 
+
+FIDAN IMANOVA 12/1 7:32:07AM
+(ml) PS D:\wordvec_lab> python build_harrypotter_cooc.py --level word --window 10
+
+=========== word-level: harrypotter_words.txt
+  2,735 lines / 78,469 tokens (longest 93, median 27)
+  vocab 10,281
+
+  --- window=10  (0.0s)
+      nnz 365,443 (density 0.35%), max count 1812, median 1
+      each word co-occurs with 36 words on average (median 10)
+      top pairs: 的-的(1812)  他-的(1333)  的-了(1072)  了-的(1005)  的-他(857)  是-的(760)  在-的(706)  他-了(641)
+      → data\harrypotter_cooc_word_w10.npz  (0.7 MB)
+
+Read back in a notebook:
+    from build_harrypotter_cooc import load_cooc
+    vocab, X = load_cooc('data/harrypotter_cooc_word_w10.npz')
+(ml) PS D:\wordvec_lab> Harika, çalıştı — ve çıktıda raporda kullanacağın kritik sayılar var. Bunları hemen bir yere kopyala (markdown/Excel). Aşağıda ne anlama geldiğini ve bir sonraki adımı veriyorum.
+Çıktıdan rapora taşıyacakların (Stage 1)
+|Metrik|Değer|
+|-|-|
+|Temizlik sonrası|6,768 cümle / 4,448 paragraf / 139,557 karakter / 17 bölüm|
+|Kelime düzeyi korpus|2,388 satır / 55,917 token / vocab 10,186|
+|Hapax (count==1)|5,552 → vocab'ın %54.5'i|
+|Kapsam|top100 %31.3 / top1000 %67.5 / top5000 %90.7|
+|Top-30|哈利波特(1480), 说(694), 地(472), 把(413), 罗恩(413), 哈格力(355)…|
+|min_count=2|vocab 4,634 → token'ların %90.1'ini kapsıyor|
+|min_count=5|vocab 1,861 → %77.2|
+|min_count=10|vocab 971 → %67.0|
+|min_count=20|vocab 484 → %55.5|
+|Char-level|128,211 karakter / char vocab 2,574|
+
+Bu tablo doğrudan raporun "Results" bölümüne girecek. Özellikle şu üçü tartışma sorularında işine yarayacak:
+1. "哈利波特" tek kelime olarak 1480 kez → sözlük eklemen işe yaradı (bölünmüyor). Rapora: "sözlüğe eklediğim isimler sayesinde 哈利波特 tek token olarak sayıldı."
+2. Hapax oranı %54.5 → Soru 1'in "ağır kuyruk" kanıtı. "Kelime dağarcığının yarısından fazlası sadece bir kez geçiyor."
+3. min_count=2 → %90.1 kapsam → Soru 5'in OOV tartışması için birebir kanıt. "min_count=2 seçersem token'ların %90'ını tutuyorum, OOV sorunu azalıyor."
+
+Küçük not: vocab 10,191 → 10,186 olmuş. Bu, eklediğin kelimelerin bazılarının zaten metinde farklı biçimde geçmesinden veya temizlik sırasında elenmesinden olabilir. Önemli değil, ama istersen rapora "10 kelime ekledim, vocab 10,186 oldu" diye yazarsın.
+[表情] Bir uyarı: --alias çalıştı mı?
+Çıktıda harrypotter_words_alias.txt satırını görmüyorum. Belgede --alias şunları yapmalı: 哈利/波特 → 哈利波特 birleştirme, 福尔得摩特/那个人 normalizasyonu. Ama çıktıda sadece harrypotter_words.txt ve harrypotter_chars.txt yazıyor.
+Kontrol et:
+ls data/harrypotter_words_alias.txt
+● Varsa: sorun yok, dosya üretilmiş ama log'da yazmamış olabilir.
+● Yoksa: --alias bu sürümde ayrı dosya üretmiyor olabilir veya sadece kelime korpusunu yerinde değiştiriyor olabilir. prepare_harrypotter.py'nin --alias kısmına bak (VS Code'da Ctrl+F ile alias ara) — ne yaptığını görürüz.
+Sıradaki adım: eş-oluşum matrisleri
+python build_harrypotter_cooc.py
+Bu şunları üretecek:
+● data/harrypotter_cooc_word_w2/w5/w10.npz
+● data/harrypotter_cooc_char_w2/w5/w10.npz
+Çıktıda nonzeros, density, max count, quantile'lar olacak — bunlar Stage 2 ve Soru 1 için kritik.
+Sonra alias kontrol deneyi için:
+python build_harrypotter_cooc.py --input data/harrypotter_words_alias.txt --min-count 5
+(alias dosyası varsa)
+Bunu çalıştır, çıktıyı bana yapıştır — özellikle max count ve nonzeros sayılarını görelim. Sonra 05 notebook'una geçeceğiz. (ml) PS D:\wordvec_lab> python prepare_harrypotter.py --char --alias read 哈利波特与魔法石.txt: encoding utf-8-sig, 167,889 chars after cleaning: 6,768 sentences / 4,448 paragraphs / 139,557 chars / found 17 chapters
+● word-level corpus → data\harrypotter_words.txt
+2,388 lines / 55,917 tokens / vocab 10,186 / mean 23.4 words per line
+hapax (count==1) 5,552, 54.5% of the vocab
+coverage: top100 31.3% / top1000 67.5% / top5000 90.7%
+Top 30: 哈利波特(1480)  说(694)  地(472)  把(413)  罗恩(413)  一个(369)  哈格力(355)  上(324)  到(319)  没有(310)  里(309)  去(302)  人(299)  什么(284)  会(277)  知道(272)  荷米恩(248)  被(231)  吗(228)  从(224)  要(221)  已经(218)  对(213)  来(213)  得(210)  想(209)  呢(194)  吧(193)  现在(180)  教授(180)
+min_count=2  → vocab  4,634, covers 90.1% of tokens
+min_count=5  → vocab  1,861, covers 77.2% of tokens
+min_count=10 → vocab    971, covers 67.0% of tokens
+min_count=20 → vocab    484, covers 55.5% of tokens
+preview: 住 四号 普里怀特街 杜斯利 先生 夫人 非常 骄傲地 宣称 十分 正常 人 但是 希望 见到 就是 任何 奇怪 神秘 故事 中 人物 因为 对此 总是 嗤之以鼻 …
+char-level corpus → data\harrypotter_chars.txt: 128,211 chars / char vocab 2,574 stats → data\harrypotter_stats.json

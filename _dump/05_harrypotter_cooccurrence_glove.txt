@@ -1,0 +1,676 @@
+
+===== MD[0] =====
+# Lab 5: What the *Harry Potter and the Sorcerer's Stone* co-occurrence matrix looks like, and training GloVe on it
+
+The first four labs used the English text8. This one switches to Chinese, on a book of only **~56k tokens**:
+*Harry Potter and the Sorcerer's Stone* (17 chapters, ~139k Chinese characters).
+
+Goals:
+1. **Understand the matrix first**: sparsity, heavy tail, which pairs count highest, and that the matrix is nearly low-rank;
+2. Get embeddings with a **training-free baseline**: PPMI + truncated SVD (classic count-based method);
+3. Train **GloVe** on the same matrix (sparse sampling + AdaGrad) and compare with the baseline;
+4. See how a Chinese + translated-text phenomenon (abbreviations/aliases diluting counts) affects results.
+
+The data come from two scripts:
+```bash
+python prepare_harrypotter.py --char        # → data/harrypotter_words.txt / harrypotter_chars.txt
+python build_harrypotter_cooc.py            # → data/harrypotter_cooc_{word,char}_w{2,5,10}.npz
+```
+
+===== CODE[1] =====
+import sys, time
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import torch
+import torch.nn as nn
+import scipy.sparse as sp
+
+HERE = Path.cwd()
+ROOT = HERE.parent if (HERE.parent / "wvlab.py").exists() else HERE
+sys.path.insert(0, str(ROOT))
+import wvlab as L
+
+device = "mps" if torch.backends.mps.is_available() else ("cuda" if torch.cuda.is_available() else "cpu")
+print("torch:", torch.__version__, "| device:", device)
+np.random.seed(0); torch.manual_seed(0)
+--- stdout[1] ---
+torch: 2.11.0+cu128 | device: cuda
+
+--- result[1] ---
+<torch._C.Generator at 0x21e933735b0>
+
+===== CODE[2] =====
+M_word = {w: L.load_cooc(ROOT / "data" / f"harrypotter_cooc_word_w{w}.npz") for w in (2, 5, 10)}
+M_char = {w: L.load_cooc(ROOT / "data" / f"harrypotter_cooc_char_w{w}.npz") for w in (2, 5, 10)}
+
+for name, d in [("word", M_word), ("char", M_char)]:
+    for w, (vocab, X) in d.items():
+        print(f"{name} window={w:<2} vocab {len(vocab):>6,}  matrix {X.shape[0]:>6,}²  nnz {X.nnz:>9,}  memory {X.data.nbytes/1e6:.1f} MB")
+
+vocab_w, X_w5 = M_word[5]
+w2i = {w: i for i, w in enumerate(vocab_w)}
+vocab_c, X_c5 = M_char[5]
+c2i = {c: i for i, c in enumerate(vocab_c)}
+--- stdout[2] ---
+word window=2  vocab 10,191  matrix 10,191²  nnz    87,514  memory 0.4 MB
+word window=5  vocab 10,191  matrix 10,191²  nnz   198,873  memory 0.8 MB
+word window=10 vocab 10,191  matrix 10,191²  nnz   338,013  memory 1.4 MB
+char window=2  vocab  2,574  matrix  2,574²  nnz    86,426  memory 0.3 MB
+char window=5  vocab  2,574  matrix  2,574²  nnz   192,555  memory 0.8 MB
+char window=10 vocab  2,574  matrix  2,574²  nnz   298,738  memory 1.2 MB
+
+
+===== MD[3] =====
+## 1. What the matrix "looks like"
+
+### 1.1 How sparsity changes with the window
+
+Larger window → each word gets more neighbors, nonzeros grow ~linearly; but relative to $V^2$ it stays extremely sparse
+(word-level 0.08% → 0.33%, char-level 1.3% → 4.5%). That's why **word-level must be stored sparse**, while char-level can be dense.
+
+===== CODE[4] =====
+rows = []
+for level, d in [("word", M_word), ("char", M_char)]:
+    for w, (v, X) in d.items():
+        per_word = np.asarray((X > 0).sum(1)).ravel()
+        rows.append(dict(granularity=level, window=w, vocab=len(v), nnz=X.nnz,
+                         density=round(X.nnz / X.shape[0] ** 2, 5),
+                         max_count=int(X.max()),
+                         mean_neighbors=round(float(per_word.mean()), 1),
+                         median_neighbors=int(np.median(per_word)),
+                         dense_MB=round(X.shape[0] ** 2 * 4 / 1e6, 1)))
+pd.DataFrame(rows)
+--- result[4] ---
+  granularity  window  vocab     nnz  density  max_count  mean_neighbors  \
+0        word       2  10191   87514  0.00084         94             8.6   
+1        word       5  10191  198873  0.00191        131            19.5   
+2        word      10  10191  338013  0.00325        176            33.2   
+3        char       2   2574   86426  0.01304       1384            33.6   
+4        char       5   2574  192555  0.02906       1403            74.8   
+5        char      10   2574  298738  0.04509       1446           116.1   
+
+   median_neighbors  dense_MB  
+0                 2     415.4  
+1                 5     415.4  
+2                10     415.4  
+3                10      26.5  
+4                24      26.5  
+5                42      26.5  
+
+===== CODE[5] =====
+import matplotlib.pyplot as plt
+L.setup_matplotlib()
+
+fig, axes = plt.subplots(1, 2, figsize=(10, 3.2))
+for level, d, style in [("word", M_word, "o-"), ("char", M_char, "s--")]:
+    ws = sorted(d)
+    axes[0].plot(ws, [d[w][1].nnz / 1e4 for w in ws], style, label=level)
+    axes[1].plot(ws, [np.asarray((d[w][1] > 0).sum(1)).ravel().mean() for w in ws], style, label=level)
+axes[0].set_xlabel("window w"); axes[0].set_ylabel("nonzeros (x10k)"); axes[0].set_title("Matrix size vs window")
+axes[1].set_xlabel("window w"); axes[1].set_ylabel("mean neighbors per word"); axes[1].set_title("Neighbors vs window")
+for ax in axes: ax.legend(); ax.grid(alpha=.3)
+plt.tight_layout(); plt.show()
+--- result[5] ---
+<Figure size 1100x352 with 2 Axes>
+--- image[5] saved _dump\05_harrypotter_cooccurrence_glove_cell5_1.png ---
+
+===== MD[6] =====
+### 1.2 Count distribution: a heavy tail
+
+More than half of all pairs co-occur only **once**, while `哈利-说` ("Harry said") has 131 (w5). That's two orders of magnitude.
+This directly motivates three GloVe design choices: **fit log**, **weight f(x) to suppress frequent pairs**, **bias terms absorbing frequency**.
+
+===== CODE[7] =====
+vals = X_w5.data
+order = np.argsort(-vals)
+cum_energy = np.cumsum(vals[order]) / vals.sum()
+print(f"word-level w5: {X_w5.nnz:,} nonzeros, {vals.sum():,.0f} co-occurrences total")
+print(f"  median {np.median(vals):.0f}, 90th pct {np.percentile(vals, 90):.0f}, max {vals.max():.0f}")
+for frac in (1e-4, 1e-3, 1e-2, 0.1):
+    k = max(int(len(vals) * frac), 1)
+    print(f"  top {frac:.2%} pairs ({k:,}) account for {cum_energy[k-1]:.1%} of all co-occurrences")
+
+fig, axes = plt.subplots(1, 2, figsize=(10, 3.2))
+axes[0].hist(np.log10(vals), bins=60, color="#4c72b0")
+axes[0].set_xlabel("log10(co-occurrence)"); axes[0].set_ylabel("#pairs"); axes[0].set_title("Word-level w5 co-occurrence distribution")
+axes[1].plot(np.linspace(0, 1, len(cum_energy)), cum_energy, color="#c44e52")
+axes[1].set_xlabel("pairs (fraction, sorted by count desc)"); axes[1].set_ylabel("cumulative co-occurrence share")
+axes[1].set_title("A few pairs contribute most counts"); axes[1].grid(alpha=.3)
+plt.tight_layout(); plt.show()
+--- stdout[7] ---
+word-level w5: 198,873 nonzeros, 244,074 co-occurrences total
+  median 1, 90th pct 2, max 131
+  top 0.01% pairs (19) account for 0.5% of all co-occurrences
+  top 0.10% pairs (198) account for 2.2% of all co-occurrences
+  top 1.00% pairs (1,988) account for 7.8% of all co-occurrences
+  top 10.00% pairs (19,887) account for 25.8% of all co-occurrences
+
+--- result[7] ---
+<Figure size 1100x352 with 2 Axes>
+--- image[7] saved _dump\05_harrypotter_cooccurrence_glove_cell7_2.png ---
+
+===== MD[8] =====
+### 1.3 Heatmap: a handful of characters and magic items
+
+Left: raw counts (log color scale). Right: row-normalized $P(j\mid i)$, i.e. "among windows mentioning $i$, the fraction containing $j$".
+Row normalization reveals **structure** better: relations like `维能 → 姨丈/姨妈/达德里`, `哈利 → 罗恩/荷米恩/哈格力` pop out.
+
+===== CODE[9] =====
+group = ["哈利", "罗恩", "荷米恩", "哈格力", "丹伯多", "史纳皮", "马尔夫", "达德里",
+         "维能", "霍格瓦彻", "格林芬顿", "史林德林", "点金石", "魔杖", "扫帚", "快迪斯",
+         "教授", "魔法", "猫头鹰", "独角兽"]
+group = [w for w in group if w in w2i]
+idx = [w2i[w] for w in group]
+sub = X_w5[idx][:, idx].toarray()
+
+fig, axes = plt.subplots(1, 2, figsize=(13, 5.5))
+im0 = axes[0].imshow(np.where(sub > 0, np.log10(sub + 1), np.nan), cmap="viridis")
+axes[0].set_title("log10(co-occurrence + 1)")
+row_norm = sub / np.maximum(sub.sum(1, keepdims=True), 1e-9)
+im1 = axes[1].imshow(row_norm, cmap="magma")
+axes[1].set_title("Row-normalized P(j|i)")
+for ax in axes:
+    ax.set_xticks(range(len(group))); ax.set_xticklabels(group, rotation=90, fontsize=8)
+    ax.set_yticks(range(len(group))); ax.set_yticklabels(group, fontsize=8)
+fig.colorbar(im0, ax=axes[0], shrink=.8); fig.colorbar(im1, ax=axes[1], shrink=.8)
+plt.tight_layout(); plt.show()
+--- result[9] ---
+<Figure size 1430x605 with 4 Axes>
+--- image[9] saved _dump\05_harrypotter_cooccurrence_glove_cell9_3.png ---
+
+===== MD[10] =====
+### 1.4 Who co-occurs most
+
+`哈利-说` ranks first ("Harry said" is a stock phrase), followed by `罗恩-说`, `麦康娜-教授`, `维能-姨丈`.
+**Note**: these top pairs are almost all "character + stock phrase/title"; they contribute most counts but carry almost no
+meaning. So using raw counts as similarity does not work.
+
+===== CODE[11] =====
+coo = X_w5.tocoo()
+top = np.argsort(-coo.data)[:25]
+pairs = [(vocab_w[coo.row[k]], vocab_w[coo.col[k]], coo.data[k]) for k in top]
+for a, b, c in pairs[:12]:
+    print(f"  {a} — {b}: {int(c)}")
+
+fig, ax = plt.subplots(figsize=(7, 4))
+labels = [f"{a}-{b}" for a, b, _ in pairs[::-1]]
+ax.barh(labels, [c for _, _, c in pairs[::-1]], color="#4c72b0")
+ax.set_xlabel("co-occurrence count"); ax.set_title("Word-level w5: top-25 pairs by count")
+ax.tick_params(labelsize=8)
+plt.tight_layout(); plt.show()
+--- stdout[11] ---
+  哈利 — 说: 131
+  罗恩 — 说: 89
+  维能 — 姨丈: 88
+  麦康娜 — 教授: 88
+  哈利 — 罗恩: 86
+  哈利 — 地: 72
+  哈格力 — 说: 64
+  哈利 — 把: 59
+  哈利 — 哈利: 58
+  像 — 一样: 55
+  地 — 哈利: 52
+  把 — 哈利: 50
+
+--- result[11] ---
+<Figure size 770x440 with 1 Axes>
+--- image[11] saved _dump\05_harrypotter_cooccurrence_glove_cell11_4.png ---
+
+===== MD[12] =====
+### 1.5 One row = a word's "context profile"
+
+Look at the top neighbors in one matrix row. At this stage it's still **counts**: `魔杖` (wand)'s neighbors are high-frequency
+function words like "说/地/把", because the text is full of them — **raw counts cannot capture "this is a casting tool"**.
+The next two steps (PPMI normalization / embedding training) are exactly what fix this.
+
+===== CODE[13] =====
+def row_top(X, vocab, word, topn=8):
+    i = {w: k for k, w in enumerate(vocab)}.get(word)
+    if i is None:
+        return f"{word}: not in vocab"
+    row = X[i].toarray().ravel()
+    order = np.argsort(-row)[: topn + 1]
+    return [(vocab[k], int(row[k])) for k in order if vocab[k] != word and row[k] > 0][:topn]
+
+for w in ["哈利", "罗恩", "荷米恩", "哈格力", "丹伯多", "史纳皮", "点金石", "霍格瓦彻"]:
+    print(f"{w:>5} neighbors:", row_top(X_w5, vocab_w, w))
+--- stdout[13] ---
+   哈利 neighbors: [('说', 131), ('罗恩', 86), ('地', 72), ('把', 59), ('荷米恩', 46), ('觉得', 46), ('到', 44), ('一个', 44)]
+   罗恩 neighbors: [('说', 89), ('哈利', 41), ('荷米恩', 40), ('地', 23), ('对', 17), ('把', 16), ('地说', 13), ('问', 12)]
+  荷米恩 neighbors: [('说', 33), ('哈利', 19), ('罗恩', 13), ('地', 12), ('把', 12), ('尼维尔', 12), ('走', 10), ('对', 8)]
+  哈格力 neighbors: [('说', 64), ('哈利', 43), ('把', 24), ('地', 14), ('地说', 13), ('问', 11), ('上', 10), ('一个', 10)]
+  丹伯多 neighbors: [('说', 27), ('教授', 23), ('校长', 16), ('哈利', 13), ('没有', 9), ('可以', 8), ('地说', 8), ('把', 6)]
+  史纳皮 neighbors: [('说', 16), ('教授', 12), ('哈利', 11), ('把', 10), ('会', 9), ('想', 9), ('一个', 8), ('地', 7)]
+  点金石 neighbors: [('哈利', 4), ('说', 2), ('如果', 2), ('丹伯多', 2), ('倾', 2), ('屈拉', 2), ('有着', 2), ('够', 2)]
+ 霍格瓦彻 neighbors: [('学校', 8), ('里', 8), ('哈格力', 4), ('说', 4), ('不会', 3), ('学习', 3), ('过', 3), ('哈利', 3)]
+
+
+===== MD[14] =====
+### 1.6 Key observation: the matrix is nearly low-rank
+
+Run SVD and look at the singular-value decay. The first few dozen singular values capture most of the energy — meaning
+"co-occurrence relations among words have only a few degrees of freedom". **This is why 100-dim vectors can represent 10k words**,
+and a concrete version of "word2vec ≈ implicit matrix factorization" (Levy & Goldberg 2014).
+
+===== CODE[15] =====
+from sklearn.utils.extmath import randomized_svd
+
+t0 = time.perf_counter()
+with np.errstate(divide="ignore", over="ignore", invalid="ignore"):   # silence Accelerate FP warnings
+    U, S, Vt = randomized_svd(X_w5, n_components=100, random_state=0)
+print(f"randomized SVD(100) took {time.perf_counter()-t0:.1f}s")
+
+energy = np.cumsum(S ** 2) / np.sum(S ** 2)
+for k in (10, 50, 100):
+    print(f"  top {k:>3} singular values capture {energy[k-1]:.1%} of energy")
+print(f"  singular value #1 / #100 = {S[0]/S[-1]:.0f}x")
+
+fig, ax = plt.subplots(figsize=(5.5, 3))
+ax.semilogy(S, "o-", ms=3)
+ax.set_xlabel("singular value index"); ax.set_ylabel("singular value (log)"); ax.set_title("Singular-value spectrum: fast decay")
+ax.grid(alpha=.3)
+plt.tight_layout(); plt.show()
+--- stdout[15] ---
+randomized SVD(100) took 22.4s
+  top  10 singular values capture 72.0% of energy
+  top  50 singular values capture 91.2% of energy
+  top 100 singular values capture 100.0% of energy
+  singular value #1 / #100 = 20x
+
+--- result[15] ---
+<Figure size 605x330 with 1 Axes>
+--- image[15] saved _dump\05_harrypotter_cooccurrence_glove_cell15_5.png ---
+
+===== MD[16] =====
+## 2. Embeddings without training: PPMI + SVD
+
+The classic count-based method, two steps:
+
+1. **PPMI** (positive pointwise mutual information): association strength of $w_i$ and $w_j$, subtracting "they meet because both are frequent":
+   $$\mathrm{PMI}(i,j)=\log\frac{P(i,j)}{P(i)P(j)},\qquad \mathrm{PPMI}=\max(\mathrm{PMI},0)$$
+   The denominator's $P(j)$ usually uses a smoothed version $P_\alpha(j)\propto c_j^{0.75}$ (Levy & Goldberg; equivalent to
+   handling frequent words), which down-weights words like "说/地/把".
+2. Apply **truncated SVD** to the PPMI matrix to get $d$-dim dense vectors (a low-rank denoising step).
+
+No gradient descent needed; results in seconds — a convincing baseline.
+
+===== CODE[17] =====
+def ppmi(X: sp.csr_matrix, alpha: float = 0.75) -> sp.csr_matrix:
+    """PPMI with context distribution smoothing (alpha=0.75).
+
+        PMI(i,j) = log[ P(i,j) / (P(i) * P_alpha(j)) ]
+                 = log[ X_ij / (row_i * P_alpha(j)) ]        # total cancels out
+        PPMI     = max(PMI, 0)
+    P_alpha(j) ∝ col_j^alpha / Σ col^alpha —— raise to the 0.75 power to dampen frequent context words,
+    equivalent to what f(x)/subsampling does in GloVe.
+    """
+    X = X.tocsr()
+    row_sum = np.asarray(X.sum(1)).ravel()
+    col_sum = np.asarray(X.sum(0)).ravel()
+    p_col = np.maximum(col_sum, 0.0) ** alpha
+    p_col = p_col / p_col.sum()
+    coo = X.tocoo()
+    denom = row_sum[coo.row] * p_col[coo.col]
+    pmi = np.log(np.maximum(coo.data, 1e-12) / np.maximum(denom, 1e-12))
+    pmi = np.maximum(pmi, 0.0).astype(np.float32)
+    return sp.csr_matrix((pmi, (coo.row, coo.col)), shape=X.shape)
+
+t0 = time.perf_counter()
+P = ppmi(X_w5)
+print(f"PPMI took {time.perf_counter()-t0:.1f}s | nnz {P.nnz:,} (raw {X_w5.nnz:,})")
+# Note: the highest PPMI overall are often obscure pairs seen only once (PMI is very sensitive to low frequency).
+# So look at the top only among pairs with co-occurrence >= 20:
+Pc, Xc = P.tocoo(), X_w5.tocoo()
+mask = Xc.data >= 20
+order = np.argsort(-np.where(mask, Pc.data, -1))[:12]
+print("top-12 PPMI (co-occurrence >= 20):")
+for k in order:
+    if mask[k]:
+        print(f"  {vocab_w[Pc.row[k]]}—{vocab_w[Pc.col[k]]}: pmi={Pc.data[k]:.2f}, count {int(Xc.data[k])}")
+--- stdout[17] ---
+PPMI took 0.1s | nnz 198,873 (raw 198,873)
+top-12 PPMI (co-occurrence >= 20):
+  奥利—德斯: pmi=6.45, count 20
+  洞窟—巨人: pmi=6.00, count 20
+  帕尤妮亚—姨妈: pmi=5.44, count 45
+  维能—姨丈: pmi=5.08, count 88
+  快迪斯—比赛: pmi=5.04, count 22
+  魔法—杖: pmi=4.99, count 21
+  麦康娜—教授: pmi=4.71, count 88
+  跳—起来: pmi=4.47, count 24
+  吓—得: pmi=4.46, count 24
+  杜斯利—先生: pmi=4.41, count 34
+  一边—一边: pmi=4.19, count 28
+  如果—的话: pmi=4.15, count 46
+
+
+===== CODE[18] =====
+from sklearn.decomposition import TruncatedSVD
+
+t0 = time.perf_counter()
+with np.errstate(divide="ignore", over="ignore", invalid="ignore"):
+    svd = TruncatedSVD(n_components=100, random_state=0)
+    Z = svd.fit_transform(P)
+print(f"TruncatedSVD took {time.perf_counter()-t0:.1f}s | explained variance {svd.explained_variance_ratio_.sum():.3f}")
+ppmi_vecs = {w: Z[i] for i, w in enumerate(vocab_w)}
+
+def make_lookup(vecs):
+    """Return a "nearest-neighbor" function (matrix built once)."""
+    words, M = L.as_matrix(vecs)
+    row = {w: i for i, w in enumerate(words)}
+    def lookup(w, topn=8):
+        if w not in row:
+            return []
+        with np.errstate(divide="ignore", over="ignore", invalid="ignore"):
+            sims = M @ M[row[w]]
+        order = np.argsort(-sims)[: topn + 1]
+        return [(words[i], round(float(sims[i]), 3)) for i in order if words[i] != w][:topn]
+    return lookup
+
+look = make_lookup(ppmi_vecs)
+for w in ["哈利", "罗恩", "哈格力", "点金石", "魔杖", "史纳皮"]:
+    print(f"{w:>5} →", look(w, 6))
+--- stdout[18] ---
+TruncatedSVD took 14.6s | explained variance 0.143
+   哈利 → [('罗恩', 0.726), ('荷米恩', 0.708), ('说', 0.669), ('哈格力', 0.649), ('吧', 0.626), ('地', 0.62)]
+   罗恩 → [('荷米恩', 0.777), ('哈利', 0.726), ('说', 0.665), ('眼看', 0.66), ('对', 0.652), ('坐上', 0.549)]
+  哈格力 → [('说', 0.659), ('哈利', 0.649), ('荷米恩', 0.561), ('吗', 0.558), ('罗恩', 0.529), ('啊', 0.506)]
+  点金石 → [('知道', 0.62), ('守卫', 0.609), ('弗拉菲', 0.529), ('如果', 0.511), ('事', 0.509), ('块', 0.508)]
+   魔杖 → [('蝴蝶', 0.82), ('末端', 0.763), ('多用', 0.735), ('达瑞弗可', 0.725), ('斯特', 0.705), ('耗子', 0.654)]
+  史纳皮 → [('心虚', 0.64), ('逮住', 0.632), ('不清地', 0.617), ('两分', 0.612), ('阻住', 0.602), ('观察', 0.582)]
+
+
+===== MD[19] =====
+Compare with section 1.5: **same rows of data**, but after PPMI the neighbors of `魔杖` change from "说/地/把" to magic-item / casting words**.
+That is the "semanticization" brought by "normalization + low rank". Note the first dimension of PPMI+SVD often encodes "frequency",
+which can pollute similarity (exercise: drop the first dimension and compare).
+
+===== MD[20] =====
+## 3. Train GloVe on the same matrix
+
+The objective is identical to `03_glove.ipynb`, only the data switches to Chinese:
+$$ J=\sum_{ij} f(X_{ij})\big(w_i^\top\tilde w_j+b_i+\tilde b_j-\log X_{ij}\big)^2 $$
+
+Two changes for small corpora:
+* `x_max=10` (the default 100 targets billions of tokens; here the max count is only 131, so 100 would crush almost all
+  pair weights to a tiny value and nothing would learn);
+* `epochs=30` (only 56k tokens, ~200k nonzeros (w5); go over it several times).
+
+===== CODE[21] =====
+class GloVeModel(nn.Module):
+    def __init__(self, vocab_size, dim, x_max=10.0, alpha=0.75):
+        super().__init__()
+        self.w = nn.Embedding(vocab_size, dim)
+        self.wt = nn.Embedding(vocab_size, dim)
+        self.b = nn.Embedding(vocab_size, 1)
+        self.bt = nn.Embedding(vocab_size, 1)
+        for emb in (self.w, self.wt):
+            nn.init.uniform_(emb.weight, -0.5 / dim, 0.5 / dim)
+        nn.init.zeros_(self.b.weight); nn.init.zeros_(self.bt.weight)
+        self.x_max, self.alpha = x_max, alpha
+
+    def forward(self, i, j, logx):
+        diff = ((self.w(i) * self.wt(j)).sum(-1)
+                + self.b(i).squeeze(-1) + self.bt(j).squeeze(-1) - logx)
+        weight = torch.clamp(logx.exp() / self.x_max, max=1.0) ** self.alpha
+        return (weight * diff ** 2).mean()
+
+    @torch.no_grad()
+    def vectors(self):
+        return (self.w.weight + self.wt.weight).cpu().numpy()
+
+
+def train_glove(X, dim=100, epochs=30, batch=8192, lr=0.05, x_max=10.0, alpha=0.75, seed=0):
+    """Train GloVe on a sparse co-occurrence matrix; return (model, history)."""
+    coo = X.tocoo()
+    ii = coo.row.astype(np.int64)
+    jj = coo.col.astype(np.int64)
+    logx = np.log(coo.data.astype(np.float64)).astype(np.float32)
+    N = len(ii)
+
+    model = GloVeModel(X.shape[0], dim, x_max=x_max, alpha=alpha).to(device)
+    opt = torch.optim.Adagrad(model.parameters(), lr=lr)
+    rng = np.random.default_rng(seed)
+    steps = max(N // batch, 1)
+    history, t0 = [], time.perf_counter()
+    for ep in range(epochs):
+        perm = rng.permutation(N)
+        run = 0.0
+        for s in range(steps):
+            sel = perm[s * batch : (s + 1) * batch]
+            loss = model(torch.from_numpy(ii[sel]).to(device),
+                         torch.from_numpy(jj[sel]).to(device),
+                         torch.from_numpy(logx[sel]).to(device))
+            opt.zero_grad(); loss.backward(); opt.step()
+            run += loss.item()
+        history.append((ep + 1, run / steps))
+        if (ep + 1) % 5 == 0 or ep == 0:
+            print(f"  epoch {ep+1:>2}/{epochs}  loss {run/steps:.4f}  ({time.perf_counter()-t0:.0f}s)")
+    print(f"  done: {epochs} epochs, {N:,} terms, {time.perf_counter()-t0:.0f}s")
+    return model, history
+
+===== CODE[22] =====
+print("=== word-level GloVe (window=5, dim=100, x_max=10)")
+t0 = time.perf_counter()
+glove_w, hist_w = train_glove(X_w5, dim=100, epochs=30, x_max=10.0)
+Gw = glove_w.vectors()
+glove_w_vecs = {w: Gw[i] for i, w in enumerate(vocab_w)}
+--- stdout[22] ---
+=== word-level GloVe (window=5, dim=100, x_max=10)
+  epoch  1/30  loss 0.0438  (0s)
+  epoch  5/30  loss 0.0058  (1s)
+  epoch 10/30  loss 0.0021  (2s)
+  epoch 15/30  loss 0.0011  (2s)
+  epoch 20/30  loss 0.0006  (3s)
+  epoch 25/30  loss 0.0004  (3s)
+  epoch 30/30  loss 0.0002  (4s)
+  done: 30 epochs, 198,873 terms, 4s
+
+
+===== CODE[23] =====
+fig, ax = plt.subplots(figsize=(5.5, 3))
+ax.plot(*zip(*hist_w), "o-", ms=3)
+ax.set_xlabel("epoch"); ax.set_ylabel("weighted MSE"); ax.set_title("Word-level GloVe training loss")
+ax.grid(alpha=.3)
+plt.tight_layout(); plt.show()
+
+look_g = make_lookup(glove_w_vecs)
+print("GloVe word-level neighbors:")
+for w in ["哈利", "罗恩", "荷米恩", "哈格力", "丹伯多", "史纳皮", "点金石"]:
+    print(f"  {w:>5} →", look_g(w, 6))
+--- result[23] ---
+<Figure size 605x330 with 1 Axes>
+--- image[23] saved _dump\05_harrypotter_cooccurrence_glove_cell23_6.png ---
+--- stdout[23] ---
+GloVe word-level neighbors:
+     哈利 → [('说', 0.667), ('罗恩', 0.662), ('地', 0.629), ('哈格力', 0.608), ('荷米恩', 0.59), ('把', 0.572)]
+     罗恩 → [('荷米恩', 0.68), ('哈利', 0.662), ('说', 0.579), ('对', 0.508), ('地', 0.473), ('哈格力', 0.468)]
+    荷米恩 → [('罗恩', 0.68), ('哈利', 0.59), ('说', 0.526), ('对', 0.468), ('哈格力', 0.457), ('吧', 0.43)]
+    哈格力 → [('哈利', 0.608), ('说', 0.588), ('把', 0.473), ('罗恩', 0.468), ('地', 0.465), ('荷米恩', 0.457)]
+    丹伯多 → [('说', 0.541), ('麦康娜', 0.525), ('教授', 0.512), ('哈利', 0.391), ('去', 0.382), ('地说', 0.375)]
+    史纳皮 → [('说', 0.453), ('屈拉', 0.447), ('一定', 0.438), ('哈利', 0.429), ('想', 0.428), ('舔', 0.409)]
+    点金石 → [('野蛮', 0.363), ('每天', 0.354), ('打着', 0.346), ('运动鞋', 0.337), ('足球赛', 0.331), ('一点钟', 0.327)]
+
+
+===== MD[24] =====
+### 3.1 Char-level GloVe (also checks the impact of "tokenization errors")
+
+Word-level models suffer most from tokenization errors (proper names get split, e.g. "哈格力" into "哈/格/力").
+Char-level has no segmentation error, but each "word" carries less information. Comparing both shows the effect of granularity.
+
+===== CODE[25] =====
+print("=== char-level GloVe (window=5, dim=100, x_max=10)")
+glove_c, hist_c = train_glove(X_c5, dim=100, epochs=30, x_max=10.0)
+Gc = glove_c.vectors()
+glove_c_vecs = {c: Gc[i] for i, c in enumerate(vocab_c)}
+look_c = make_lookup(glove_c_vecs)
+
+# Char-level has no "words"; look at neighbors of single characters
+for c in list("哈罗荷格丹史点魔"):
+    print(f"  「{c}」→", look_c(c, 8))
+--- stdout[25] ---
+=== char-level GloVe (window=5, dim=100, x_max=10)
+  epoch  1/30  loss 0.2778  (0s)
+  epoch  5/30  loss 0.0592  (1s)
+  epoch 10/30  loss 0.0331  (1s)
+  epoch 15/30  loss 0.0234  (2s)
+  epoch 20/30  loss 0.0182  (2s)
+  epoch 25/30  loss 0.0150  (3s)
+  epoch 30/30  loss 0.0128  (3s)
+  done: 30 epochs, 192,555 terms, 3s
+  「哈」→ [('利', 0.935), ('他', 0.717), ('力', 0.69), ('罗', 0.641), ('了', 0.64), ('格', 0.617), ('着', 0.603), ('说', 0.603)]
+  「罗」→ [('恩', 0.833), ('和', 0.676), ('荷', 0.654), ('米', 0.643), ('哈', 0.641), ('利', 0.633), ('对', 0.564), ('说', 0.509)]
+  「荷」→ [('米', 0.964), ('恩', 0.836), ('罗', 0.654), ('和', 0.56), ('思', 0.527), ('说', 0.445), ('曼', 0.419), ('哈', 0.4)]
+  「格」→ [('力', 0.741), ('霍', 0.697), ('哈', 0.617), ('瓦', 0.568), ('利', 0.532), ('他', 0.531), ('在', 0.511), ('林', 0.509)]
+  「丹」→ [('伯', 0.757), ('多', 0.571), ('授', 0.405), ('校', 0.395), ('教', 0.392), ('长', 0.348), ('说', 0.343), ('档', 0.339)]
+  「史」→ [('纳', 0.832), ('皮', 0.724), ('纲', 0.574), ('林', 0.555), ('但', 0.486), ('德', 0.46), ('是', 0.457), ('说', 0.43)]
+  「点」→ [('快', 0.483), ('一', 0.479), ('到', 0.455), ('有', 0.455), ('差', 0.453), ('儿', 0.442), ('块', 0.441), ('了', 0.428)]
+  「魔」→ [('法', 0.763), ('杖', 0.571), ('的', 0.488), ('恶', 0.483), ('手', 0.435), ('用', 0.423), ('师', 0.409), ('成', 0.393)]
+
+
+===== CODE[26] =====
+# Save for later notebooks / downstream tasks
+from gensim.models import KeyedVectors
+
+for name, vecs, dim in [("harrypotter_glove_w5", glove_w_vecs, 100), ("harrypotter_glove_char_w5", glove_c_vecs, 100)]:
+    kv = KeyedVectors(vector_size=dim)
+    kv.add_vectors(list(vecs), np.stack([vecs[w] for w in vecs]))
+    kv.save(str(L.ART / f"{name}.kv"))
+print("saved:", *(f.name for f in sorted(L.ART.glob("harrypotter_*.kv"))))
+--- stdout[26] ---
+saved: harrypotter_glove_char_w5.kv harrypotter_glove_w5.kv
+
+
+===== MD[27] =====
+## 4. Three vector spaces side by side
+
+### 4.1 Neighbor-table comparison (qualitative)
+
+===== CODE[28] =====
+targets = ["哈利", "罗恩", "荷米恩", "哈格力", "丹伯多", "点金石", "霍格瓦彻"]
+lut = {"raw co-occurrence": None, "PPMI+SVD": look, "GloVe": look_g}
+rows = []
+for w in targets:
+    for name, fn in lut.items():
+        if fn is None:
+            nb = [x[0] for x in row_top(X_w5, vocab_w, w, topn=5)]
+        else:
+            nb = [x[0] for x in fn(w, 5)]
+        rows.append(dict(query=w, model=name, nearest=" / ".join(nb)))
+pd.DataFrame(rows).pivot(index="query", columns="model", values="nearest")
+--- result[28] ---
+model                     GloVe                 PPMI+SVD  \
+query                                                      
+丹伯多       说 / 麦康娜 / 教授 / 哈利 / 去  校长 / 说 / 联络 / 那就是说 / 教授   
+哈利       说 / 罗恩 / 地 / 哈格力 / 荷米恩   罗恩 / 荷米恩 / 说 / 哈格力 / 吧   
+哈格力         哈利 / 说 / 把 / 罗恩 / 地    说 / 哈利 / 荷米恩 / 吗 / 罗恩   
+点金石    野蛮 / 每天 / 打着 / 运动鞋 / 足球赛   知道 / 守卫 / 弗拉菲 / 如果 / 事   
+罗恩         荷米恩 / 哈利 / 说 / 对 / 地    荷米恩 / 哈利 / 说 / 眼看 / 对   
+荷米恩       罗恩 / 哈利 / 说 / 对 / 哈格力    罗恩 / 哈利 / 级 / 全年 / 怯怯   
+霍格瓦彻       学校 / 小镇 / 乘 / 重 / 伦敦  乘坐 / 生疣 / 开往 / 十二月 / 巫法   
+
+model      raw co-occurrence  
+query                         
+丹伯多    说 / 教授 / 校长 / 哈利 / 没有  
+哈利      说 / 罗恩 / 地 / 把 / 荷米恩  
+哈格力      说 / 哈利 / 把 / 地 / 地说  
+点金石    哈利 / 说 / 如果 / 丹伯多 / 倾  
+罗恩      说 / 哈利 / 荷米恩 / 地 / 对  
+荷米恩      说 / 哈利 / 罗恩 / 地 / 把  
+霍格瓦彻   学校 / 里 / 哈格力 / 说 / 不会  
+
+===== MD[29] =====
+### 4.2 Quantitative evaluation: a hand-written *Harry Potter and the Sorcerer's Stone* similarity set
+
+Chinese has no ready-made WordSim-353, so we hand-write 24 human-scored pairs (0–10),
+same format as `data/wordsim353.txt`; the metric is still **Spearman**.
+Scores are subjective; focus on **whether models agree** and whether results match intuition, not absolute values.
+
+===== CODE[30] =====
+HP_SIM = [
+    ("哈利", "罗恩", 8.0), ("哈利", "荷米恩", 8.0), ("罗恩", "荷米恩", 8.5), ("哈利", "哈格力", 7.5),
+    ("哈利", "马尔夫", 2.0), ("哈利", "达德里", 2.5), ("维能", "帕尤妮亚", 9.0), ("维能", "达德里", 8.5),
+    ("帕尤妮亚", "达德里", 8.5), ("姨丈", "姨妈", 8.5), ("丹伯多", "麦康娜", 7.5), ("麦康娜", "史纳皮", 6.5),
+    ("史纳皮", "屈拉", 5.5), ("丹伯多", "福尔得摩特", 1.5), ("福尔得摩特", "那个人", 9.5),
+    ("霍格瓦彻", "格林芬顿", 7.0), ("格林芬顿", "史林德林", 3.5), ("点金石", "魔杖", 4.0),
+    ("魔杖", "咒语", 7.5), ("扫帚", "快迪斯", 8.0), ("猫头鹰", "信", 6.5), ("独角兽", "龙", 6.0),
+    ("教授", "老师", 9.0), ("说", "道", 9.5),
+]
+oov = sorted({w for a, b, _ in HP_SIM for w in (a, b) if w not in w2i})
+print(f"{len(HP_SIM)} pairs; words not in vocab: {oov if oov else 'none'}")
+
+rows = []
+for name, vecs in [("PPMI+SVD (word w5)", ppmi_vecs), ("GloVe word (w5)", glove_w_vecs),
+                   ("GloVe char (w5)", glove_c_vecs)]:
+    try:
+        rho, cov = L.eval_similarity(vecs, HP_SIM, verbose=False)
+    except RuntimeError as e:          # char-level vocab only has single chars, so word pairs are mostly OOV
+        print(f"  {name:<20} skipped: {e}")
+        continue
+    rows.append(dict(model=name, Spearman=round(rho, 3), coverage=f"{cov:.0%}", valid_pairs=int(cov * len(HP_SIM))))
+    print(f"  {name:<20} Spearman={rho:.3f}  coverage {cov:.0%}")
+pd.DataFrame(rows)
+--- stdout[30] ---
+24 pairs; words not in vocab: none
+  PPMI+SVD (word w5)   Spearman=0.100  coverage 100%
+  GloVe word (w5)      Spearman=0.214  coverage 100%
+  GloVe char (w5)      skipped: too little vocab coverage to evaluate similarity
+
+--- result[30] ---
+                model  Spearman coverage  valid_pairs
+0  PPMI+SVD (word w5)     0.100     100%           24
+1     GloVe word (w5)     0.214     100%           24
+
+===== MD[31] =====
+### 4.3 t-SNE: do characters cluster together?
+
+Take a set of characters/houses/magic items and see which words each model groups together.
+(Word-level OOV words are skipped automatically.)
+
+===== CODE[32] =====
+people = """哈利 罗恩 荷米恩 哈格力 丹伯多 麦康娜 史纳皮 屈拉 马尔夫 达德里 维能 帕尤妮亚 尼维尔 福尔得摩特 那个人
+点金石 魔杖 扫帚 快迪斯 咒语 猫头鹰 独角兽 龙 魔法 教授
+霍格瓦彻 格林芬顿 史林德林 姨丈 姨妈""".split()
+
+fig, axes = plt.subplots(1, 3, figsize=(18, 6))
+L.tsne_scatter(axes[0], ppmi_vecs, people, title="PPMI+SVD (word w5)", perplexity=10)
+L.tsne_scatter(axes[1], glove_w_vecs, people, title="GloVe word (w5)", perplexity=10)
+# Char-level model has only single chars; here check "character neighbors" (first 60 frequent chars)
+L.tsne_scatter(axes[2], glove_c_vecs, list("哈罗荷格丹史点魔说法咒地"), title="GloVe char (w5)", perplexity=8)
+plt.tight_layout(); plt.show()
+--- result[32] ---
+<Figure size 1980x660 with 3 Axes>
+--- image[32] saved _dump\05_harrypotter_cooccurrence_glove_cell32_7.png ---
+
+===== MD[33] =====
+## 5. Conclusions & exercises
+
+**Conclusions**
+
+1. The co-occurrence matrix is extremely sparse and heavy-tailed: over half of pairs occur only once, while `哈利-说` has 131 (w5).
+   Raw counts as similarity are useless (`魔杖`'s neighbors are all function words like "说/地/把").
+2. PPMI normalization + truncated SVD gives decent vectors **without training**, and the first dim is often "frequency".
+3. GloVe on small corpora needs a smaller `x_max` (100 → 10) and more epochs, or it won't learn.
+4. A Chinese + translated-text trap: **abbreviations/aliases dilute counts**. `哈利` appears 1381 times, while the full written form
+   `哈利波特` almost never appears; one character also has several names (`福尔得摩特` 35, `那个人` 28, `伏地魔` 0),
+   so `哈利-福尔得摩特` — a genuinely important co-occurrence — has almost no signal.
+
+**Hands-on experiments**
+
+1. **Alias normalization**: rebuild the matrix from the normalized corpus and retrain; compare neighbors and Spearman
+   ```bash
+   python build_harrypotter_cooc.py --input data/harrypotter_words_alias.txt --min-count 5
+   ```
+   Then `L.load_cooc('data/harrypotter_cooc_word_w5.npz')` (it will be overwritten, so back up the original first).
+2. **Effect of window**: train one model each for `X_w2 / X_w5 / X_w10`; watch "syntactic neighbors (who touches whom)" vs
+   "semantic neighbors (who belongs to the same class)" trade off. Char-level w2 should pull pairs like "哈/利" together.
+3. **`x_max` sensitivity**: run 10 / 30 / 100 and plot the Spearman curve.
+4. **Drop the first principal component** before computing similarity (All-but-the-Top); does the metric improve?
+5. **Compare with word2vec**: `gensim.models.Word2Vec(corpus, ...)` can read `harrypotter_words.txt` directly; same corpus,
+   same dimension, compare its neighbors with GloVe's.
+6. **Downstream task**: classify "which chapter belongs to which character" with mean vectors (chapter text → mean vector → cluster);
+   see whether the clusters over 17 chapters match character appearances.
+
+===== CODE[34] =====
